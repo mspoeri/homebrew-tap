@@ -1,0 +1,206 @@
+---
+name: Verify
+# Decides whether a pull request may be merged; the ruleset of main requires the check "Verified". Only an update of
+# the version, the asset IDs and the checksums of ff3 can become green. Everything else stays red, runs no code of the
+# pull request, and is merged by the owner, who may bypass the ruleset. The exception is a pull request that changes
+# this file: GitHub runs the changed version, with access to the key of the Reader. The Updater cannot change workflows.
+# The source of ff3 is private and these logs are public. So nothing of the source, the build or their errors is
+# printed, and no job uses a cache or uploads an artifact.
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash   # Adds pipefail
+
+env:
+  SOURCE: mspoeri/fireflyiii-cli
+
+jobs:
+  # Runs before anything evaluates the formula, because a formula is a Ruby program. Has no secret.
+  formula:
+    name: Formula
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      files: ${{ steps.check.outputs.files }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2   # The merge commit and main, its first parent
+          persist-credentials: false
+      - name: Check Changes
+        id: check
+        env:
+          COMMITS: ${{ github.event.pull_request.commits }}
+          LC_ALL: C
+        run: |
+          formula=Formula/ff3.rb
+          # Prints the formula without its nine values. A value in any other format stays, and counts as a change.
+          without_values() {
+            git show "$1:${formula}" | sed -E \
+              -e 's/^(  version ")[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}"$/\1"/' \
+              -e "s|^( +url \"https://api\.github\.com/repos/${SOURCE}/releases/assets/)[0-9]{1,18}(\", .*)$|\1\2|" \
+              -e 's/^( +sha256 ")[0-9a-f]{64}(" # ff3_[a-z0-9_]+)$/\1\2/'
+          }
+          changes=$(git diff --raw --no-renames 'HEAD^1' HEAD)
+          if ! [[ "${COMMITS}" == 1 && "${changes}" =~ ^:100644\ 100644\ [0-9a-f]+\ [0-9a-f]+\ M$'\t'"${formula}"$ ]] ||
+            ! cmp --silent <(without_values 'HEAD^1') <(without_values HEAD); then
+            echo "::error::This is not a single commit that only sets new values for ff3, so nothing was verified." \
+              "Only the owner can merge it, after a review."
+            exit 1
+          fi
+          version=$(sed -nE 's/^  version "([0-9.]+)"$/\1/p' "${formula}")
+          # One line per file: name, asset ID, checksum
+          files=$(join <(sed -nE 's|^ +url .*/([0-9]+)", .* # (ff3_[a-z0-9_]+)$|\2 \1|p' "${formula}" | sort) \
+            <(sed -nE 's|^ +sha256 "([0-9a-f]+)" # (ff3_[a-z0-9_]+)$|\2 \1|p' "${formula}" | sort))
+          if ! [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+            [[ "$(grep -cE '^ff3_[a-z0-9_]+ [0-9]+ [0-9a-f]{64}$' <<<"${files}")" != 4 ]]; then
+            echo "::error::The formula does not have one version and four files"
+            exit 1
+          fi
+          {
+            echo "version=${version}"
+            echo "files<<END"
+            echo "${files}"
+            echo "END"
+          } >> "${GITHUB_OUTPUT}"
+
+  # Reads only the checked values, not the pull request
+  release:
+    name: Release
+    needs: [formula]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      VERSION: v${{ needs.formula.outputs.version }}
+      FILES: ${{ needs.formula.outputs.files }}
+      LC_ALL: C
+    steps:
+      - name: Create Token
+        id: token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.REPO_READER_CLIENT_ID }}
+          private-key: ${{ secrets.REPO_READER_PRIVATE_KEY }}
+          owner: mspoeri
+          repositories: fireflyiii-cli
+          permission-attestations: read
+          permission-contents: read
+      - name: Check Release
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          # The latest one, so that nobody can take the formula back to an old version
+          release=$(gh api "repos/${SOURCE}/releases/latest")
+          if [[ "$(jq -r '"\(.tag_name) \(.immutable)"' <<<"${release}")" != "${VERSION} true" ]]; then
+            echo "::error::${VERSION} is not the latest release, or it is not immutable"
+            exit 1
+          fi
+          files=$(jq -r '.assets[] | select(.name | startswith("ff3_")) | "\(.name) \(.id) \(.digest)"' \
+            <<<"${release}" | sed 's/ sha256:/ /' | sort)
+          if [[ "${files}" != "${FILES}" ]]; then
+            echo "::error::The asset IDs and checksums in the formula are not those of ${VERSION}"
+            exit 1
+          fi
+          if ! gh release verify "${VERSION}" --repo "${SOURCE}" > /dev/null 2>&1; then
+            echo "::error::GitHub's attestation of ${VERSION} is missing or invalid"
+            exit 1
+          fi
+          mkdir released
+          while read -r name id sum; do
+            gh api --header 'Accept: application/octet-stream' "repos/${SOURCE}/releases/assets/${id}" \
+              > "released/${name}"
+            sha256sum --check --strict <<<"${sum}  released/${name}"
+          done <<<"${FILES}"
+      - name: Download Source
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          commit=$(gh api "repos/${SOURCE}/git/ref/tags/${VERSION}" --jq .object.sha)
+          ahead=$(gh api "repos/${SOURCE}/compare/refs/heads/main...${commit}" --jq .ahead_by)
+          if [[ "${ahead}" != 0 ]]; then
+            echo "::error::The commit of ${VERSION} is not on the main branch of ${SOURCE}"
+            exit 1
+          fi
+          mkdir source
+          # Not with Git, which prints commit messages
+          gh api "repos/${SOURCE}/tarball/${commit}" | tar -xz --strip-components=1 -C source
+          gh release download "${VERSION}" --repo "${SOURCE}" --pattern COMMIT
+      - name: Rebuild
+        run: |
+          # What the build needs to know from the release. False values cannot give the same files.
+          commit=$(cat COMMIT)   # Shown by "ff3 version"; the head of the pull request, so it is not on main
+          go=$(go version released/ff3_linux_amd64)   # Reads the version from the file, does not run it
+          go=${go##* }
+          if ! [[ "${commit}" =~ ^[0-9a-f]{64}$ && "${go}" =~ ^go1\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The release does not name a valid commit and Go version"
+            exit 1
+          fi
+          if ! GOTOOLCHAIN="${go}" make -C source dist VERSION="${VERSION}" COMMIT="${commit}" > /dev/null 2>&1; then
+            echo "::error::The build failed. Its output is private: build ${VERSION} locally to see it"
+            exit 1
+          fi
+          if ! diff --recursive --brief released source/build/dist; then
+            echo "::error::The files of ${VERSION} are not what its source gives"
+            exit 1
+          fi
+
+  # The first job that evaluates the formula. By now it is the one on main, with verified values.
+  install:
+    name: Install
+    needs: [release]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create Token
+        id: token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.REPO_READER_CLIENT_ID }}
+          private-key: ${{ secrets.REPO_READER_PRIVATE_KEY }}
+          owner: mspoeri
+          repositories: fireflyiii-cli
+          permission-contents: read
+      - name: Install and Test
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ steps.token.outputs.token }}
+          HOMEBREW_NO_AUTO_UPDATE: 1   # Would replace the checkout with main
+          HOMEBREW_DOWNLOAD_CONCURRENCY: 2   # With 1, Homebrew prints the signed download URL into the public log
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          taps="$(brew --repository)/Library/Taps/mspoeri"
+          mkdir -p "${taps}"
+          cp -R "${GITHUB_WORKSPACE}" "${taps}/homebrew-tap"
+          brew trust --formula mspoeri/tap/ff3
+          brew install mspoeri/tap/ff3
+          brew test mspoeri/tap/ff3
+
+  # GitHub counts a skipped job as passed, so the ruleset cannot require "Install" itself
+  verified:
+    name: Verified
+    if: ${{ always() }}
+    needs: [formula, release, install]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Check Results
+        env:
+          RESULTS: ${{ join(needs.*.result) }}
+        run: |
+          echo "Formula, Release, Install: ${RESULTS}"
+          [[ "${RESULTS}" == "success,success,success" ]]
