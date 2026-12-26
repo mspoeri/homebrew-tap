@@ -29,7 +29,7 @@ class Ff3 < Formula
       sha256 "627bfb64cfe364c1c8ab9bf737345827a770af864b46c3b64b1e95b62c3f8c4c" # ff3_linux_arm64
     end
     on_intel do
-      url "https://api.github.com/repos/mspoeri/fireflyiii-cli/releases/assets/940251998", headers: headers # ff3_linux_amd64
+      url "https://api.github.com/repos/mspoeri/fireflyiii-cli/releases/assets/1", headers: headers # ff3_linux_amd64
       sha256 "bfa8437ea1ab7161804c1de352332d147249d53ee4ca7327c358ab196f3e367b" # ff3_linux_amd64
     end
   end
