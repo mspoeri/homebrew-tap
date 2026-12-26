@@ -1,9 +1,10 @@
 ---
 name: Verify
 # Decides whether a pull request may be merged; the ruleset of main requires the check "Verified". Only an update of
-# the version, the asset IDs and the checksums of ff3 can become green. Everything else stays red, runs no code of the
-# pull request, and is merged by the owner, who may bypass the ruleset. The exception is a pull request that changes
-# this file: GitHub runs the changed version, with access to the key of the Reader. The Updater cannot change workflows.
+# the version, the asset IDs and the checksums of ff3 can become green. Everything else stays red and runs no code of
+# the pull request. The owner can merge it only by changing the ruleset for a moment. The exception is a pull request
+# that changes this file: GitHub runs the changed version, with access to the key of the Reader. The Updater cannot
+# change workflows.
 # The source of ff3 is private and these logs are public. So nothing of the source, the build or their errors is
 # printed, and no job uses a cache or uploads an artifact.
 
