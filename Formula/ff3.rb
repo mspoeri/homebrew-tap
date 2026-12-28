@@ -2,10 +2,9 @@ class Ff3 < Formula
   desc "Command-line client for the personal finance manager Firefly III"
   homepage "https://github.com/mspoeri/fireflyiii-cli"
   version "0.4.8"
-  license "MIT"
+  license "AGPL-3.0-only"
 
-  # The releases are in a private repository, so the download needs a token. Without one it fails with 404, but the
-  # formula still loads, for example to uninstall.
+  # The token is optional. Without one, GitHub allows 60 requests to its API per hour and IP address.
   headers = ["Accept: application/octet-stream"]
   token = ENV["HOMEBREW_GITHUB_API_TOKEN"].to_s
   headers << "Authorization: Bearer #{token}" unless token.empty?

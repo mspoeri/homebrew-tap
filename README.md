@@ -2,13 +2,14 @@
 
 | Formula | Program |
 | --- | --- |
-| `ff3` | Command-line client for Firefly III, from the private repository `mspoeri/fireflyiii-cli` |
-
-The releases of `ff3` are private. You can only install it if you have access to that repository:
+| `ff3` | [Command-line client for Firefly III](https://github.com/mspoeri/fireflyiii-cli) |
 
 ```sh
-HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew install mspoeri/tap/ff3
+brew install mspoeri/tap/ff3
 ```
+
+No token is needed. `ff3` is licensed under AGPL-3.0-only; versions up to 0.4.8 were under the MIT license. The
+[license](LICENSE) in this repository applies to the tap itself.
 
 After every release a GitHub App opens a pull request with the new version. It is merged automatically, but only if
 [these checks](.github/workflows/verify.yaml) pass: it changes nothing but the version, asset IDs and checksums, the
