@@ -3,10 +3,8 @@ name: Verify
 # Decides whether a pull request may be merged; the ruleset of main requires the check "Verified". Only an update of
 # the version, the asset IDs and the checksums of ff3 can become green. Everything else stays red and runs no code of
 # the pull request. The owner can merge it only by changing the ruleset for a moment. The exception is a pull request
-# that changes this file: GitHub runs the changed version, with access to the key of the Reader. The Updater cannot
-# change workflows.
-# The source of ff3 is private and these logs are public. So nothing of the source, the build or their errors is
-# printed, and no job uses a cache or uploads an artifact.
+# that changes this file: GitHub runs the changed version, so review it before you push. The Updater cannot change
+# workflows.
 
 on:
   pull_request:
@@ -22,7 +20,7 @@ env:
   SOURCE: mspoeri/fireflyiii-cli
 
 jobs:
-  # Runs before anything evaluates the formula, because a formula is a Ruby program. Has no secret.
+  # Runs before anything evaluates the formula, because a formula is a Ruby program.
   formula:
     name: Formula
     runs-on: ubuntu-26.04
@@ -81,24 +79,17 @@ jobs:
     needs: [formula]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    permissions:
+      attestations: read
+      contents: read
     env:
       VERSION: v${{ needs.formula.outputs.version }}
       FILES: ${{ needs.formula.outputs.files }}
       LC_ALL: C
     steps:
-      - name: Create Token
-        id: token
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ vars.REPO_READER_CLIENT_ID }}
-          private-key: ${{ secrets.REPO_READER_PRIVATE_KEY }}
-          owner: mspoeri
-          repositories: fireflyiii-cli
-          permission-attestations: read
-          permission-contents: read
       - name: Check Release
         env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           # The latest one, so that nobody can take the formula back to an old version
           release=$(gh api "repos/${SOURCE}/releases/latest")
@@ -124,7 +115,7 @@ jobs:
           done <<<"${FILES}"
       - name: Download Source
         env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           commit=$(gh api "repos/${SOURCE}/git/ref/tags/${VERSION}" --jq .object.sha)
           ahead=$(gh api "repos/${SOURCE}/compare/refs/heads/main...${commit}" --jq .ahead_by)
@@ -133,7 +124,6 @@ jobs:
             exit 1
           fi
           mkdir source
-          # Not with Git, which prints commit messages
           gh api "repos/${SOURCE}/tarball/${commit}" | tar -xz --strip-components=1 -C source
           gh release download "${VERSION}" --repo "${SOURCE}" --pattern COMMIT
       - name: Rebuild
@@ -146,10 +136,7 @@ jobs:
             echo "::error::The release does not name a valid commit and Go version"
             exit 1
           fi
-          if ! GOTOOLCHAIN="${go}" make -C source dist VERSION="${VERSION}" COMMIT="${commit}" > /dev/null 2>&1; then
-            echo "::error::The build failed. Its output is private: build ${VERSION} locally to see it"
-            exit 1
-          fi
+          GOTOOLCHAIN="${go}" make -C source dist VERSION="${VERSION}" COMMIT="${commit}"
           if ! diff --recursive --brief released source/build/dist; then
             echo "::error::The files of ${VERSION} are not what its source gives"
             exit 1
@@ -168,18 +155,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Create Token
-        id: token
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ vars.REPO_READER_CLIENT_ID }}
-          private-key: ${{ secrets.REPO_READER_PRIVATE_KEY }}
-          owner: mspoeri
-          repositories: fireflyiii-cli
-          permission-contents: read
       - name: Install and Test
         env:
-          HOMEBREW_GITHUB_API_TOKEN: ${{ steps.token.outputs.token }}
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}   # The runners share the limit for requests without a token
           HOMEBREW_NO_AUTO_UPDATE: 1   # Would replace the checkout with main
           HOMEBREW_DOWNLOAD_CONCURRENCY: 2   # With 1, Homebrew prints the signed download URL into the public log
         run: |
