@@ -1,7 +1,7 @@
 class Ff3 < Formula
   desc "Command-line client for the personal finance manager Firefly III"
   homepage "https://github.com/mspoeri/fireflyiii-cli"
-  version "0.16.0"
+  version "0.17.0"
   license "AGPL-3.0-only"
 
   # The token is optional. Without one, GitHub allows 60 requests to its API per hour and IP address.
@@ -13,23 +13,23 @@ class Ff3 < Formula
   # version, the asset IDs and the checksums. It finds the lines by the file name at their end.
   on_macos do
     on_arm do
-      url "https://api.github.com/repos/mspoeri/fireflyiii-cli/releases/assets/961673923", headers: headers # ff3_darwin_arm64
-      sha256 "cd6a608292d25372ba8e03a32a72a0ed83652fa481e5e2aa1f7446e3dafd3c5d" # ff3_darwin_arm64
+      url "https://api.github.com/repos/mspoeri/fireflyiii-cli/releases/assets/961842027", headers: headers # ff3_darwin_arm64
+      sha256 "3935de31f7612cefda4c640444c7d6d544e0143a6d5c533f57841bf79ac41adb" # ff3_darwin_arm64
     end
     on_intel do
-      url "https://api.github.com/repos/mspoeri/fireflyiii-cli/releases/assets/961673919", headers: headers # ff3_darwin_amd64
-      sha256 "e1588ddec1582d70d3354428d82b9ec43295ae3b2a2cc30134ba343f5b283ab6" # ff3_darwin_amd64
+      url "https://api.github.com/repos/mspoeri/fireflyiii-cli/releases/assets/961842034", headers: headers # ff3_darwin_amd64
+      sha256 "26c5d3b7d91edd88f7936ba2c71a4609ece3b0a95caf11990c9f1bc7654b60a1" # ff3_darwin_amd64
     end
   end
 
   on_linux do
     on_arm do
-      url "https://api.github.com/repos/mspoeri/fireflyiii-cli/releases/assets/961673914", headers: headers # ff3_linux_arm64
-      sha256 "9494f9493ac3e14f68b5c8f043d2a390b08479aaee7650a2f049d9b6ac66125c" # ff3_linux_arm64
+      url "https://api.github.com/repos/mspoeri/fireflyiii-cli/releases/assets/961842026", headers: headers # ff3_linux_arm64
+      sha256 "4d99f8c2d99b85de5891cd8fe15461885fb6cd5f0f65583df8a88732ce5e5812" # ff3_linux_arm64
     end
     on_intel do
-      url "https://api.github.com/repos/mspoeri/fireflyiii-cli/releases/assets/961673921", headers: headers # ff3_linux_amd64
-      sha256 "5a58b48efd9f36f79f66b041116be8e1bddd8dee75d72a92d9c5fd8141a6a321" # ff3_linux_amd64
+      url "https://api.github.com/repos/mspoeri/fireflyiii-cli/releases/assets/961842045", headers: headers # ff3_linux_amd64
+      sha256 "a49ed3c0e3c1124c10e8906f3c70d92cc1dbf08a1f3bb7374a18708b969e718b" # ff3_linux_amd64
     end
   end
 
